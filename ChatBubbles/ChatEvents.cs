@@ -1,6 +1,7 @@
 using Dalamud.Game.Text;
 using Dalamud.Game.Chat;
 using System.Linq;
+using Dalamud.Game.Text.SeStringHandling;
 using Dalamud.Game.Text.SeStringHandling.Payloads;
 using Dalamud.Game.ClientState.Objects.SubKinds;
 using System;
@@ -25,12 +26,10 @@ namespace ChatBubbles
             {
                 var local = Services.ObjectTable.LocalPlayer;
                 var payload = message.Sender.Payloads.OfType<PlayerPayload>().FirstOrDefault();
-                if (kind == XivChatType.StandardEmote)
-                    payload ??= message.Message.Payloads.OfType<PlayerPayload>().FirstOrDefault();
                 var name = payload?.PlayerName ?? new string(message.Sender.ToString().Where(c => c < '\uE08F' || c > '\uE0AE').ToArray()).Trim();
                 if (kind == XivChatType.Echo) name = local?.Name.TextValue ?? string.Empty;
                 if (kind == XivChatType.TellOutgoing) name = local?.Name.TextValue ?? string.Empty;
-                if (string.IsNullOrWhiteSpace(name)) { _speakerResult = "No sender name"; return; }
+                if (string.IsNullOrWhiteSpace(name) && !IsNativeEmote(kind)) { _speakerResult = "No sender name"; return; }
                 if (party && payload == null)
                 {
                     name = new string(name.Where(c => !char.IsControl(c) && char.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.PrivateUse && char.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.Format).ToArray()).Trim();
@@ -38,6 +37,21 @@ namespace ChatBubbles
                 }
                 var matches = Services.ObjectTable.OfType<IPlayerCharacter>().Where(p => p.Name.TextValue == name).ToArray();
                 if (party && _debug) Services.PluginLog.Information($"Chat Bubbles party: {kind}, payload={payload != null}, visible matches={matches.Length}");
+                if (matches.Length != 1 && IsNativeEmote(kind))
+                {
+                    // Standard emotes may put the actor in the message rather than Sender.
+                    // Do not treat an arbitrary player payload as the speaker: it may be the target.
+                    string emoteText = message.Message.TextValue.TrimStart();
+                    matches = Services.ObjectTable.OfType<IPlayerCharacter>()
+                        .Where(p => !string.IsNullOrWhiteSpace(p.Name.TextValue) &&
+                            (emoteText == p.Name.TextValue || emoteText.StartsWith(p.Name.TextValue + " ", StringComparison.Ordinal) ||
+                             emoteText.StartsWith(p.Name.TextValue + "'", StringComparison.Ordinal) ||
+                             emoteText.StartsWith(p.Name.TextValue + "’", StringComparison.Ordinal)))
+                        .ToArray();
+                    if (matches.Length == 0 && local != null &&
+                        (emoteText.StartsWith("You ", StringComparison.Ordinal) || emoteText.StartsWith("Your ", StringComparison.Ordinal)))
+                        matches = new[] { local };
+                }
                 if (matches.Length != 1) { _speakerResult = $"Visible player matches: {matches.Length}"; return; }
                 var actor = matches[0];
                 var isSelf = local != null && actor.EntityId == local.EntityId;
@@ -45,10 +59,17 @@ namespace ChatBubbles
                 { _speakerResult = "Speaker matched | blocked by social filter"; return; }
                 if (_switch && !(isSelf && _hide))
                 {
-                    var text = message.Message.ToString();
+                    var source = message.Message;
+                    var text = source.ToString();
                     if (kind == XivChatType.CustomEmote && !text.StartsWith(actor.Name.TextValue, StringComparison.Ordinal))
-                        text = actor.Name.TextValue + " " + text.TrimStart();
-                    QueueNativeChat(actor.EntityId, actor.Name.TextValue, text, kind);
+                    {
+                        string prefix = actor.Name.TextValue + " ";
+                        text = prefix + text.TrimStart();
+                        var payloads = new System.Collections.Generic.List<Payload> { new TextPayload(prefix) };
+                        payloads.AddRange(source.Payloads);
+                        source = new SeString(payloads);
+                    }
+                    QueueNativeChat(actor.EntityId, actor.Name.TextValue, text, kind, CaptureLinkMarkerColors(source, text), source.Encode());
                     _speakerResult = $"{(isSelf ? "Self" : "Other player")} matched | {(payload != null ? "player payload" : "plain name")} | {(string.IsNullOrWhiteSpace(text) ? "empty text" : "passed to native queue")}";
                 }
                 else _speakerResult = !_switch ? "Skipped: bubbles disabled" : "Skipped: Hide Your Chat";

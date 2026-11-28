@@ -21,7 +21,7 @@ namespace ChatBubbles
         }
         public int GetHashCode(UIColor obj)
         {
-            return obj.Dark.GetHashCode(); // hashcode of variable to compare
+            return obj.Dark.GetHashCode(); // hash code of variable to compare
         }
     }
 
@@ -48,6 +48,7 @@ namespace ChatBubbles
 
         private bool _switch;
         private float _bubbleSize;
+        private bool _useFormattedTextColors;
 
         private readonly object _configSaveLock = new();
         private string? _savedConfigSnapshot;
@@ -120,6 +121,7 @@ namespace ChatBubbles
             _bubbleColours = _configuration.BubbleColours ?? new List<Vector4>();
             _bubbleColours2 = _configuration.BubbleColours2 ?? new List<Vector4>();
             _bubbleSize = _configuration.BubbleSize;
+            _useFormattedTextColors = _configuration.UseFormattedTextColors;
 
 
             _assBubbles = _configuration.assBubbles;
@@ -129,7 +131,7 @@ namespace ChatBubbles
             _yalmCap = _configuration.YalmCap;
 
 
-            //Added two enums in dalamud update
+            // Added two enums in Dalamud update
             if (_bubbleColours.Count == 39 && _bubbleColours2.Count >= 32 && _textColour.Length >= 39)
             {
                 _bubbleColours.Insert(32, new Vector4(1, 1, 1, 0));
@@ -231,6 +233,7 @@ namespace ChatBubbles
             _configuration.BubbleColours2 = _bubbleColours2;
 
             _configuration.BubbleSize = _bubbleSize;
+            _configuration.UseFormattedTextColors = _useFormattedTextColors;
 
 
             _configuration.Switch = _switch;
@@ -348,6 +351,7 @@ namespace ChatBubbles
 		public bool partyOnly { get; set; } = false;
 
         public float BubbleSize { get; set; } = 1f;
+        public bool UseFormattedTextColors { get; set; } = true;
 
         public bool Switch { get; set; } = true;
         public int YalmCap { get; set; } = 99;

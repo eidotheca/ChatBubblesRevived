@@ -32,18 +32,23 @@ namespace ChatBubbles
             if (bg == null || bg->NodeId != 5 || tn->NodeId != 3 || width == 0 || height == 0 || width > 500 || height > 600)
                 return $"Unexpected geometry; measured={width}x{height}, text node={tn->Width}x{tn->Height}; no changes made.";
             string before = NodeGeometry(bg);
-            ushort targetW = (ushort)Math.Max(_compactMinWidth, (height <= 21 ? (int)width : Math.Max((int)width, (int)tn->Width)) + 2 * _compactHorizontalPad);
+            // Estimate rendered lines from the existing native 17px first-line / 14px step model.
+            int visualLines = 1 + Math.Max(0, (int)Math.Round((height - 17) / 14.0));
+            bool adjustVertical = visualLines is 8 or 9 or 10 or 11 or 14;
+            int contentW = height <= 21 ? (int)width : Math.Max((int)width, (int)tn->Width);
+            int extraVerticalPad = adjustVertical ? 3 : 0;
+            ushort targetW = (ushort)Math.Max(_compactMinWidth, contentW + 2 * _compactHorizontalPad);
             // Tall native text nodes contain internal vertical whitespace. Preserve the
             // text node size and wrapping; trim only the background around its glyphs.
             int trimTop = !grownInPlace && tn->Height >= 120 ? 13 : 0;
             int trimBottom = !grownInPlace && tn->Height >= 120 ? 10 : 0;
-            ushort targetH = (ushort)Math.Max(36, (int)tn->Height + _compactTopPad + _compactBottomPad - trimTop - trimBottom);
+            ushort targetH = (ushort)Math.Max(36, (int)tn->Height + _compactTopPad + _compactBottomPad - trimTop - trimBottom + 2 * extraVerticalPad);
             float bottom = bg->Y + bg->Height;
             if (bg->Width != targetW) bg->SetWidth(targetW);
             if (bg->Height != targetH) bg->SetHeight(targetH);
             float bx = -targetW / 2f, by = bottom - targetH;
             float tx = -(height <= 21 ? width : tn->Width) / 2f - (height <= 21 ? 2f : 0f);
-            float ty = by + _compactTopPad - trimTop;
+            float ty = by + _compactTopPad - trimTop + extraVerticalPad;
             if (Math.Abs(bg->X - bx) > 0.01f || Math.Abs(bg->Y - by) > 0.01f) bg->SetPositionFloat(bx, by);
             if (Math.Abs(tn->X - tx) > 0.01f || Math.Abs(tn->Y - ty) > 0.01f) tn->SetPositionFloat(tx, ty);
             return $"Measured text={width}x{height}\nBefore: {before}\nAfter: {NodeGeometry(bg)}\nText node: {NodeGeometry(tn)}\nTail: {NodeGeometry(tail)}";
@@ -208,6 +213,8 @@ namespace ChatBubbles
         {
             var parts = new List<string>(item.StackParts ?? new[] { item.Text });
             var styles = new List<bool>(item.StackItalics ?? new[] { IsNativeEmote(item.Channel) });
+            var originals = new List<byte[]>(item.OriginalParts);
+            while (originals.Count < parts.Count) originals.Add(Array.Empty<byte>());
             // No live native measurement is available after retirement. Keep the
             // newest suffix, cutting on grapheme/word boundaries rather than
             // evicting a whole long message merely because of the character cap.
@@ -215,16 +222,20 @@ namespace ChatBubbles
             {
                 int excess = string.Join("\n", parts).Length - MaxStackCharacters;
                 var first = parts[0];
-                if (excess >= first.Length) { parts.RemoveAt(0); styles.RemoveAt(0); continue; }
+                if (excess >= first.Length) { parts.RemoveAt(0); styles.RemoveAt(0); originals.RemoveAt(0); continue; }
                 var boundaries = System.Globalization.StringInfo.ParseCombiningCharacters(first);
                 int cut = boundaries.FirstOrDefault(b => b >= excess);
-                if (cut == 0) { parts.RemoveAt(0); styles.RemoveAt(0); continue; }
+                if (cut == 0) { parts.RemoveAt(0); styles.RemoveAt(0); originals.RemoveAt(0); continue; }
                 int space = first.IndexOf(' ', cut);
                 if (space >= 0 && space - cut <= 24) cut = space + 1;
                 parts[0] = first[cut..].TrimStart();
-                if (parts[0].Length == 0) { parts.RemoveAt(0); styles.RemoveAt(0); }
+                if (parts[0].Length == 0) { parts.RemoveAt(0); styles.RemoveAt(0); originals.RemoveAt(0); }
             }
-            return item with { Text = LimitNativeText(string.Join("\n", parts)), StackParts = parts.ToArray(), StackItalics = styles.ToArray() };
+            var retained = string.Join("\n", parts);
+            var bounded = LimitNativeText(retained);
+            var colors = GetLinkMarkerColors(item, string.Join("\n", item.StackParts ?? new[] { item.Text }));
+            return item with { Text = bounded, StackParts = parts.ToArray(), StackItalics = styles.ToArray(), OriginalParts = originals.ToArray(),
+                LinkMarkerColors = colors.TakeLast(CountLinkMarkers(retained)).Take(CountLinkMarkers(bounded)).ToArray() };
         }
         // Measure one visual line at a time. Candidate GetTextDrawSize does not
         // guarantee the same wrapping as SetText/ApplyTextFlow on the live node.
@@ -232,6 +243,7 @@ namespace ChatBubbles
         {
             var parts = new List<string>();
             var styles = new List<bool>();
+            var originals = new List<byte[]>();
             var sources = next.StackParts ?? new[] { next.Text };
             for (int partIndex = 0; partIndex < sources.Length; partIndex++)
             {
@@ -244,16 +256,17 @@ namespace ChatBubbles
                     lines.Add(remaining[..end].TrimEnd());
                     remaining = remaining[end..].TrimStart(' ', '\t');
                 }
-                if (lines.Count > 0) { parts.Add(string.Join("\n", lines)); styles.Add(next.StackItalics is { } flags && partIndex < flags.Length ? flags[partIndex] : IsNativeEmote(next.Channel)); }
+                if (lines.Count > 0) { originals.Add(partIndex < next.OriginalParts.Length ? next.OriginalParts[partIndex] : Array.Empty<byte>()); parts.Add(string.Join("\n", lines)); styles.Add(next.StackItalics is { } flags && partIndex < flags.Length ? flags[partIndex] : IsNativeEmote(next.Channel)); }
             }
             while (parts.Count > 0)
             {
                 string joined = string.Join("\n", parts);
                 if (joined.Length <= MaxStackCharacters && joined.Count(c => c == '\n') < MaxStackVisualLines)
-                    return next with { Text = joined, StackParts = parts.ToArray(), StackItalics = styles.ToArray() };
+                    return next with { Text = joined, StackParts = parts.ToArray(), StackItalics = styles.ToArray(), OriginalParts = originals.ToArray(),
+                        LinkMarkerColors = GetLinkMarkerColors(next, string.Join("\n", sources)).TakeLast(CountLinkMarkers(joined)).ToArray() };
                 int split = parts[0].IndexOf('\n');
                 if (split >= 0) parts[0] = parts[0][(split + 1)..];
-                else if (parts.Count > 1) { parts.RemoveAt(0); styles.RemoveAt(0); }
+                else if (parts.Count > 1) { parts.RemoveAt(0); styles.RemoveAt(0); originals.RemoveAt(0); }
                 else return BoundExpiredStack(next);
             }
             return BoundExpiredStack(next);

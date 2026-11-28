@@ -89,7 +89,7 @@ namespace ChatBubbles
                 ImGui.InputInt("Yalm distance", ref _yalmCap);
                 if (ImGui.IsItemHovered())
                 {
-                    ImGui.SetTooltip("Anything over this distance in Yalms will not be shown");
+                    ImGui.SetTooltip("Anything over this distance in yalms will not be shown");
                 }
 
                 ImGui.RadioButton("Queue", ref _bubbleFunctionality, 0);
@@ -138,7 +138,24 @@ namespace ChatBubbles
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip("Scales the complete native player bubble without changing wrapping.");
                 ImGui.SameLine();
                 if (ImGui.Button("Reset size")) { _bubbleSize = 1f; SaveConfig(); }
-                            ImGui.TextWrapped("Emotes use native italic formatting automatically.");
+                if (ImGui.Checkbox("Use formatted text colors", ref _useFormattedTextColors)) SaveConfig();
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip("Preserve special text colors, including item links and auto-translate. Turn off to use the channel text color.");
+                ImGui.SameLine();
+                bool showEmotes = _channels.Contains(XivChatType.CustomEmote) || _channels.Contains(XivChatType.StandardEmote);
+                if (ImGui.Checkbox("Show emotes", ref showEmotes))
+                {
+                    lock (_chatLock)
+                    {
+                        _channels.RemoveAll(IsNativeEmote);
+                        if (showEmotes)
+                        {
+                            _channels.Add(XivChatType.CustomEmote);
+                            _channels.Add(XivChatType.StandardEmote);
+                        }
+                    }
+                    SaveConfig();
+                }
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip("Show standard and custom emote messages in bubbles. Individual emote channels can also be configured in Channels.");
                             ImGui.EndTabItem();
                         }
                         if (ImGui.BeginTabItem("Channels"))
@@ -282,7 +299,7 @@ namespace ChatBubbles
                 // Size to the full palette rather than stretching columns to the window.
                 var pickerFlags = ImGuiWindowFlags.NoResize | ImGuiWindowFlags.AlwaysAutoResize
                     | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoCollapse;
-                if (ImGui.Begin("UIColor Picker##FixedPalette", ref _picker, pickerFlags))
+                if (ImGui.Begin("UI Color Picker##FixedPalette", ref _picker, pickerFlags))
                 {
                     if (ImGui.Button("Restore default text color") && _chooser != null)
                     {

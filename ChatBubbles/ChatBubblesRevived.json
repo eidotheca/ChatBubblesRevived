@@ -8,6 +8,10 @@
   "DalamudApiLevel": 15,
   "RepoUrl": "https://github.com/eidotheca/ChatBubblesRevived",
   "IconUrl": "https://raw.githubusercontent.com/eidotheca/ChatBubblesRevived/main/ChatBubbles/images/icon.png",
+  "ImageUrls": [
+    "https://raw.githubusercontent.com/eidotheca/ChatBubblesRevived/main/ChatBubbles/images/image1.png",
+    "https://raw.githubusercontent.com/eidotheca/ChatBubblesRevived/main/ChatBubbles/images/image2.png"
+  ],
   "Tags": [
     "UI",
     "Roleplay",
@@ -15,5 +19,5 @@
     "Bubbles",
     "Chat"
   ],
-  "AssemblyVersion": "2.2.0.1"
+  "AssemblyVersion": "2.2.0.2"
 }

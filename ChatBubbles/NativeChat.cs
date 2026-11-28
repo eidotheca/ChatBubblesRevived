@@ -17,6 +17,10 @@ namespace ChatBubbles
         {
             public string[]? StackParts { get; init; }
             public bool[]? StackItalics { get; init; }
+            // Owned original SeString bytes, one entry per message/stack part.
+            public byte[][] OriginalParts { get; init; } = Array.Empty<byte[]>();
+            // One source foreground color per visible link marker, in display order.
+            public uint[] LinkMarkerColors { get; init; } = Array.Empty<uint>();
         }
         private const int MaxStackMessages = 18;
         private const int MaxStackCharacters = 500;
@@ -59,7 +63,7 @@ namespace ChatBubbles
             }
             _nativeMode = _bubbleFunctionality;
         }
-        private void QueueNativeChat(uint id, string name, string text, XivChatType channel)
+        private void QueueNativeChat(uint id, string name, string text, XivChatType channel, uint[] linkMarkerColors, byte[] original)
         {
             if (string.IsNullOrWhiteSpace(text)) return;
             SyncNativeMode();
@@ -69,6 +73,7 @@ namespace ChatBubbles
                 _nativeTracks[id] = track = new NativeTrack();
             }
             var item = new NativeMessage(id, name, LimitNativeText(text.Replace("\0", "").Trim()), channel, Environment.TickCount64);
+            item = item with { LinkMarkerColors = linkMarkerColors.Take(CountLinkMarkers(item.Text)).ToArray(), OriginalParts = new[] { original } };
             var current = track.Replacement ?? track.Active;
             bool firstAfterChange = track.FirstAfterModeChange;
             track.FirstAfterModeChange = false;
@@ -87,11 +92,20 @@ namespace ChatBubbles
             {
                 var parts = new List<string>(current.StackParts ?? new[] { current.Text });
                 var styles = new List<bool>(current.StackItalics ?? new[] { IsNativeEmote(current.Channel) });
+                var originals = new List<byte[]>(current.OriginalParts);
+                while (originals.Count < parts.Count) originals.Add(Array.Empty<byte>());
+                originals.Add(original);
+                var colors = new List<uint>(GetLinkMarkerColors(current, string.Join("\n", parts)));
+                colors.AddRange(GetLinkMarkerColors(item, item.Text));
                 parts.Add(item.Text); styles.Add(IsNativeEmote(item.Channel));
                 // The message-count cap is separate from the visual line cap.
                 // Defer character/line trimming until the native font can measure the actual wrapping.
-                while (parts.Count > MaxStackMessages) { parts.RemoveAt(0); styles.RemoveAt(0); }
-                track.Replacement = current with { Text = string.Join("\n", parts), Time = item.Time, StackParts = parts.ToArray(), StackItalics = styles.ToArray() };
+                while (parts.Count > MaxStackMessages)
+                {
+                    colors.RemoveRange(0, CountLinkMarkers(parts[0]));
+                    parts.RemoveAt(0); styles.RemoveAt(0); originals.RemoveAt(0);
+                }
+                track.Replacement = current with { Text = string.Join("\n", parts), Time = item.Time, StackParts = parts.ToArray(), StackItalics = styles.ToArray(), LinkMarkerColors = colors.ToArray(), OriginalParts = originals.ToArray() };
                 track.InPlaceStack = true;
             }
             else if (track.Pending.Count < Math.Clamp(_queue, 1, 20)) track.Pending.Enqueue(item);
