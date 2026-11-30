@@ -53,6 +53,16 @@ namespace ChatBubbles
             if (Math.Abs(tn->X - tx) > 0.01f || Math.Abs(tn->Y - ty) > 0.01f) tn->SetPositionFloat(tx, ty);
             return $"Measured text={width}x{height}\nBefore: {before}\nAfter: {NodeGeometry(bg)}\nText node: {NodeGeometry(tn)}\nTail: {NodeGeometry(tail)}";
         }
+        // Local visibility flags can remain set on a retained native bubble slot.
+        // Treat only fully transparent or hidden nodes/ancestors as non-renderable.
+        // Do not use animation scale or reject partially faded bubbles.
+        private static bool IsEffectivelyVisible(AtkResNode* node)
+        {
+            if (node == null) return false;
+            for (int depth = 0; node != null && depth < 64; depth++, node = node->ParentNode)
+                if (!node->IsVisible() || node->Color.A == 0) return false;
+            return node == null;
+        }
         private HashSet<nint> ExistingMatchingNodes(string message)
         {
             var result = new HashSet<nint>();
@@ -64,7 +74,7 @@ namespace ChatBubbles
             {
                 var text = entry.BubbleTextNode;
                 var root = entry.BubbleResNode;
-                if (text != null && root != null && root->IsVisible() && text->IsVisible() && MatchesLayoutText(NativeNodePlain(text), message))
+                if (text != null && root != null && IsEffectivelyVisible(root) && IsEffectivelyVisible((AtkResNode*)text) && MatchesLayoutText(NativeNodePlain(text), message))
                     result.Add((nint)text);
             }
             return result;
@@ -101,6 +111,65 @@ namespace ChatBubbles
             }
             return true;
         }
+        // Identical plain single-line messages can share geometry without assigning ownership.
+        private bool TryApplyAmbiguousGeometry(NativeTrack[] tracks, HashSet<nint> nodes, nint address)
+        {
+            if (tracks.Length < 2 || nodes.Count != tracks.Length) return false;
+            var expected = tracks[0].Active!.Text;
+            if (expected.Length == 0 || expected.Length > 40 || expected.Any(c => c < ' ' || c > '~')) return false;
+            if (tracks.Any(t => t.Active == null || t.Closing || t.GrownInPlace ||
+                t.Active.StackParts != null || IsNativeEmote(t.Active.Channel) ||
+                !string.Equals(t.Active.Text, expected, StringComparison.Ordinal))) return false;
+            var actors = new HashSet<uint>();
+            foreach (var actor in Services.ObjectTable.OfType<ICharacter>())
+            {
+                if (actor.Address == nint.Zero) continue;
+                var owner = (Character*)actor.Address;
+                if (owner->YellBalloon.Character != owner ||
+                    owner->YellBalloon.State == FFXIVClientStructs.FFXIV.Client.Game.NpcYellBalloonState.Inactive ||
+                    !MatchesLayoutText(owner->YellBalloon.Text.ToString(), expected)) continue;
+                // Geometry does not need fully active actor state. Visible matching nodes
+                // are validated below; ownership and speaker-specific styling remain unchanged.
+                if (!string.Equals(owner->YellBalloon.Text.ToString(), expected, StringComparison.Ordinal) ||
+                    actor is not IPlayerCharacter player ||
+                    !tracks.Any(t => t.Active!.Id == player.EntityId && t.Active.Name == player.Name.TextValue) ||
+                    !actors.Add(player.EntityId)) return false;
+            }
+            if (actors.Count != tracks.Length) return false;
+            // Validate every candidate before touching any of them.
+            int ready = 0;
+            foreach (var entry in ((MiniTalk*)address)->TalkBubbles)
+            {
+                var text = entry.BubbleTextNode;
+                if (text == null || !nodes.Contains((nint)text)) continue;
+                var root = entry.BubbleResNode;
+                var bg = (AtkResNode*)entry.BubbleNineGridNode;
+                var tail = (AtkResNode*)entry.BubbleImageNode;
+                if (root == null || bg == null || tail == null || !IsEffectivelyVisible(root) || !IsEffectivelyVisible((AtkResNode*)text) ||
+                    text->NodeId != 3 || bg->NodeId != 5 || tail->NodeId != 4 ||
+                    ((AtkResNode*)text)->ParentNode != root || bg->ParentNode != root || tail->ParentNode != root ||
+                    !string.Equals(NativeNodePlain(text), expected, StringComparison.Ordinal)) return false;
+                ushort w = 0, h = 0;
+                text->GetTextDrawSize(&w, &h);
+                if (w == 0 || w > 192 || h == 0 || h > 21 || text->Height >= 120) return false;
+                ready++;
+            }
+            if (ready != nodes.Count) return false;
+            foreach (var entry in ((MiniTalk*)address)->TalkBubbles)
+            {
+                var text = entry.BubbleTextNode;
+                if (text == null || !nodes.Contains((nint)text)) continue;
+                var root = entry.BubbleResNode;
+                var bg = (AtkResNode*)entry.BubbleNineGridNode;
+                var tail = (AtkResNode*)entry.BubbleImageNode;
+                RestoreScaleForLayout(root, text, bg, tail, address);
+                ApplyCompactLayout(text, bg, tail);
+                ApplyNativeScale(root, text, bg, tail, address);
+
+            }
+            // Do not mark LayoutDone or claim a node: speaker-specific styling still needs ownership.
+            return true;
+        }
         private void ApplyActiveNativeSpacing(NativeTrack track, Character* character, long now)
         {
             // The game owns the movement/anchor update. Only alter visual geometry
@@ -109,13 +178,96 @@ namespace ChatBubbles
             if (_nativeColorDrawPass) _nativeColorStatus = $"Waiting for layout: {track.Active.Channel}";
             if (!MatchesLayoutText(character->YellBalloon.Text.ToString(), track.Active.Text))
             { RecordLayoutWait(track, now, $"Actor text mismatch (expected {track.Active.Text.Length}, actual {character->YellBalloon.Text.ToString().Length} chars)"); return; }
-            string expected = NormalizeSpacing(track.Active.Text);
-            // Identical active messages are ambiguous; leave their native layout untouched.
-            if (_nativeTracks.Values.Count(t => t.Active != null && MatchesLayoutText(t.Active.Text, track.Active.Text)) != 1)
-            { RecordLayoutWait(track, now, "Ambiguous active chat text"); return; }
             var address = (nint)Services.GameGui.GetAddonByName("_MiniTalk", 1);
             if (address == 0) return;
             var addon = (MiniTalk*)address;
+            var matchingTracks = _nativeTracks.Values.Where(t => t.Active != null &&
+                MatchesLayoutText(t.Active.Text, track.Active.Text)).ToArray();
+            var matchingNodes = ExistingMatchingNodes(track.Active.Text);
+            // Stored tracks can survive the actor balloon while its UI slot retires.
+            // Only bypass a stale-track collision when exactly one visible node and
+            // one live matching actor remain. Do not assign an ambiguous visible slot.
+            var liveMatchingTracks = matchingTracks.Where(t =>
+            {
+                if (t.Closing || t.Active == null) return false;
+                var item = t.Active;
+                var actor = Services.ObjectTable.OfType<IPlayerCharacter>().FirstOrDefault(p => p.EntityId == item.Id && p.Name.TextValue == item.Name);
+                if (actor == null || actor.Address == nint.Zero) return false;
+                var owner = (Character*)actor.Address;
+                return owner->YellBalloon.Character == owner &&
+                    owner->YellBalloon.State != FFXIVClientStructs.FFXIV.Client.Game.NpcYellBalloonState.Inactive &&
+                    MatchesLayoutText(owner->YellBalloon.Text.ToString(), item.Text);
+            }).ToArray();
+            bool staleOnly = matchingTracks.Length > 1 && matchingNodes.Count == 1 &&
+                liveMatchingTracks.Length == 1 && ReferenceEquals(liveMatchingTracks[0], track);
+            if (staleOnly)
+            {
+                foreach (var actor in Services.ObjectTable.OfType<ICharacter>())
+                {
+                    if (actor.Address == nint.Zero || actor.Address == (nint)character) continue;
+                    var owner = (Character*)actor.Address;
+                    if (owner->YellBalloon.Character == owner &&
+                        owner->YellBalloon.State != FFXIVClientStructs.FFXIV.Client.Game.NpcYellBalloonState.Inactive &&
+                        MatchesLayoutText(owner->YellBalloon.Text.ToString(), track.Active.Text))
+                    { staleOnly = false; break; }
+                }
+            }
+
+            bool ambiguous = !staleOnly && (matchingTracks.Length != 1 || matchingNodes.Count != 1);
+            nint preferred = 0;
+            if (ambiguous)
+            {
+                // Only resolve collisions using current, independently confirmed ownership.
+                // Never assign two previously unowned identical slots by iteration order.
+                var claimed = new HashSet<nint>();
+                foreach (var other in matchingTracks)
+                {
+                    if (!other.LayoutDone || other.Closing || other.LastLayoutAddon != address ||
+                        other.LastLayoutAt < other.OpenedAt || !matchingNodes.Contains(other.LastLayoutNode)) continue;
+                    var item = other.Active!;
+                    var actor = Services.ObjectTable.OfType<IPlayerCharacter>().FirstOrDefault(p => p.EntityId == item.Id && p.Name.TextValue == item.Name);
+                    if (actor == null || actor.Address == nint.Zero) continue;
+                    var owner = (Character*)actor.Address;
+                    if (owner->YellBalloon.Character != owner ||
+                        owner->YellBalloon.State != FFXIVClientStructs.FFXIV.Client.Game.NpcYellBalloonState.Active ||
+                        !MatchesLayoutText(owner->YellBalloon.Text.ToString(), item.Text)) continue;
+                    if (!claimed.Add(other.LastLayoutNode))
+                    { RecordLayoutWait(track, now, "Conflicting confirmed ownership"); return; }
+                    if (ReferenceEquals(other, track)) preferred = other.LastLayoutNode;
+                }
+                if (preferred == 0 && matchingTracks.Length == matchingNodes.Count &&
+                    claimed.Count == matchingTracks.Length - 1)
+                {
+                    var remaining = matchingNodes.Where(n => !claimed.Contains(n)).ToArray();
+                    if (remaining.Length == 1 && !track.PreexistingNodes.Contains(remaining[0]) &&
+                        character->YellBalloon.State == FFXIVClientStructs.FFXIV.Client.Game.NpcYellBalloonState.Active)
+                    {
+                        // All matching actor balloons must belong to the known tracks.
+                        bool foreign = false;
+                        foreach (var actor in Services.ObjectTable.OfType<ICharacter>())
+                        {
+                            if (actor.Address == nint.Zero) continue;
+                            var owner = (Character*)actor.Address;
+                            if (owner->YellBalloon.Character != owner ||
+                                owner->YellBalloon.State == FFXIVClientStructs.FFXIV.Client.Game.NpcYellBalloonState.Inactive ||
+                                !MatchesLayoutText(owner->YellBalloon.Text.ToString(), track.Active.Text)) continue;
+                            if (actor is not IPlayerCharacter player || !matchingTracks.Any(t => t.Active!.Id == player.EntityId && t.Active.Name == player.Name.TextValue))
+                            { foreign = true; break; }
+                        }
+                        if (!foreign) preferred = remaining[0];
+                    }
+                }
+                if (preferred == 0)
+                {
+                    if (TryApplyAmbiguousGeometry(matchingTracks, matchingNodes, address))
+                    {
+                        _nativeLayoutStatus = "Applied geometry-only fallback; ownership unresolved";
+                        return;
+                    }
+                    RecordLayoutWait(track, now, "Ambiguous active chat text; no confirmed ownership resolution");
+                    return;
+                }
+            }
             int matches = 0;
             AtkTextNode* target = null;
             AtkResNode* scaleRoot = null;
@@ -127,8 +279,9 @@ namespace ChatBubbles
                 var text = entry.BubbleTextNode;
                 var root = entry.BubbleResNode;
                 if (text == null || root == null) continue;
-                if (!root->IsVisible() || !text->IsVisible() || !MatchesLayoutText(NativeNodePlain(text), track.Active.Text))
+                if (!IsEffectivelyVisible(root) || !IsEffectivelyVisible((AtkResNode*)text) || !MatchesLayoutText(NativeNodePlain(text), track.Active.Text))
                 { track.PreexistingNodes.Remove((nint)text); continue; }
+                if (preferred != 0 && (nint)text != preferred) continue;
                 matches++;
                 excluded = track.PreexistingNodes.Contains((nint)text);
                 target = text;
@@ -164,6 +317,8 @@ namespace ChatBubbles
             catch (Exception e) { _nativeColorStatus = "Color failed: " + e.GetType().Name; }
             if (track.LayoutDone)
             {
+                if (_debug && ambiguous && track.LastLayoutNode != (nint)target)
+                    Services.PluginLog.Debug("Chat Bubbles: Resolved identical active text using confirmed node ownership.");
                 track.LastLayoutNode = (nint)target;
                 track.LastLayoutAddon = address;
                 track.LastLayoutAt = now;
@@ -290,7 +445,7 @@ namespace ChatBubbles
                 var root = entry.BubbleResNode;
                 var bg = (AtkResNode*)entry.BubbleNineGridNode;
                 if (text == null || (nint)text != track.LastLayoutNode || root == null || bg == null ||
-                    !root->IsVisible() || !text->IsVisible() || bg->NodeId != 5 || text->NodeId != 3 ||
+                    !IsEffectivelyVisible(root) || !IsEffectivelyVisible((AtkResNode*)text) || bg->NodeId != 5 || text->NodeId != 3 ||
                     !MatchesLayoutText(NativeNodePlain(text), track.Active.Text)) continue;
                 RestoreScaleForLayout(root, text, bg, (AtkResNode*)entry.BubbleImageNode, address);
                 var oldW = text->Width; var oldH = text->Height;
@@ -387,7 +542,7 @@ namespace ChatBubbles
                 var text = entry.BubbleTextNode;
                 var root = entry.BubbleResNode;
                 if (text == null || (nint)text != track.LastLayoutNode || root == null ||
-                    !root->IsVisible() || !text->IsVisible() ||
+                    !IsEffectivelyVisible(root) || !IsEffectivelyVisible((AtkResNode*)text) ||
                     !MatchesLayoutText(NativeNodePlain(text), track.Active.Text)) continue;
                 var background = (AtkResNode*)entry.BubbleNineGridNode;
                 var tail = (AtkResNode*)entry.BubbleImageNode;

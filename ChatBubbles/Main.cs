@@ -79,7 +79,7 @@ namespace ChatBubbles
             XivChatType.CrossLinkShell5, XivChatType.CrossLinkShell6, XivChatType.CrossLinkShell7,
             XivChatType.CrossLinkShell8
         };
-        
+
         private readonly UiColorPick[] _textColour;
 
         // Managed equivalent avoids changed ImGui output parameter signatures.
@@ -105,7 +105,7 @@ namespace ChatBubbles
 
 
             pluginInt.Create<Services>();
- 
+
             _configuration = Services.PluginInterface.GetPluginConfig() as Config ?? new Config();
             _timer = _configuration.Timer;
             _debug = _configuration.DebugLogging;
@@ -136,35 +136,35 @@ namespace ChatBubbles
             {
                 _bubbleColours.Insert(32, new Vector4(1, 1, 1, 0));
                 _bubbleColours.Insert(32, new Vector4(1, 1, 1, 0));
-                _bubbleColours2.Insert(32, new Vector4(0,0, 0, 0));
+                _bubbleColours2.Insert(32, new Vector4(0, 0, 0, 0));
                 _bubbleColours2.Insert(32, new Vector4(0, 0, 0, 0));
 
                 var temp = new UiColorPick[_bubbleColours.Count];
-                for (int i =0; i<39; i++)
+                for (int i = 0; i < 39; i++)
                 {
-                    if(i >= 32)
+                    if (i >= 32)
                     {
-                        temp[i+2] = _textColour[i];
+                        temp[i + 2] = _textColour[i];
                     }
                     else
                     {
                         temp[i] = _textColour[i];
                     }
                 }
-                temp[32] =  new() { Choice = 0, Option = 0 };
+                temp[32] = new() { Choice = 0, Option = 0 };
                 temp[33] = new() { Choice = 0, Option = 0 };
 
                 _textColour = temp;
             }
 
-            while (_bubbleColours.Count < _order.Count) _bubbleColours.Add(new Vector4(1,1,1,0));
-            while (_bubbleColours2.Count < _order.Count) _bubbleColours2.Add(new Vector4(0,0,0,0));
+            while (_bubbleColours.Count < _order.Count) _bubbleColours.Add(new Vector4(1, 1, 1, 0));
+            while (_bubbleColours2.Count < _order.Count) _bubbleColours2.Add(new Vector4(0, 0, 0, 0));
             if (_textColour.Length < _order.Count) Array.Resize(ref _textColour, _order.Count);
             for (int i = 0; i < _textColour.Length; i++)
                 _textColour[i] ??= new UiColorPick { Choice = 0, Option = 0 };
 
 
-            
+
             var list = new List<UIColor>(Services.DataManager.Excel.GetSheet<UIColor>()!.Distinct());
             list.Sort((a, b) =>
             {
@@ -185,7 +185,7 @@ namespace ChatBubbles
             _uiColours = list;
 
 
-            
+
 
             // Native chat and addon lifecycle handlers.
             Services.ChatGui.ChatMessage += OnChatMessage;
@@ -199,9 +199,13 @@ namespace ChatBubbles
             Services.PluginInterface.UiBuilder.OpenMainUi += OpenMainWindow;
             Services.CommandManager.AddHandler("/bubtest", new CommandInfo(Command)
             {
-                HelpMessage = "Opens Chat Bubbles Revived settings (compatibility alias)."
+                HelpMessage = "Opens Chat Bubbles Revived settings.",
+                ShowInHelp = false
             });
-            Services.CommandManager.AddHandler("/bub", new CommandInfo(Command) { HelpMessage = "Opens Chat Bubbles Revived settings. /bub toggle toggles bubbles." });
+            Services.CommandManager.AddHandler("/bub", new CommandInfo(Command)
+            {
+                HelpMessage = "Open Chat Bubbles Revived settings.\n/bub toggle → Enable or disable bubbles."
+            });
             Services.PluginLog.Information("Chat Bubbles Revived loaded.");
         }
 
@@ -304,7 +308,7 @@ namespace ChatBubbles
 
         private void BubbleConfig()
         {
-            if(!_config)
+            if (!_config)
             {
                 _config = true;
             }
@@ -313,7 +317,7 @@ namespace ChatBubbles
                 _config = !_config;
                 SaveConfig();
             }
-        } 
+        }
 
 
         // What to do when command is called
@@ -342,13 +346,13 @@ namespace ChatBubbles
     {
         public int Version { get; set; } = 1;
         public bool DebugLogging { get; set; } = false;
-        public List<XivChatType> Channels { get; set; } = new() {XivChatType.Say};
+        public List<XivChatType> Channels { get; set; } = new() { XivChatType.Say };
         public int Timer { get; set; } = 7;
         public int BubbleFunctionality { get; set; } = 0;
-		public bool Hide { get; set; } = false;
-		public bool friendsOnly { get; set; } = false;
-		public bool fcOnly { get; set; } = false;
-		public bool partyOnly { get; set; } = false;
+        public bool Hide { get; set; } = false;
+        public bool friendsOnly { get; set; } = false;
+        public bool fcOnly { get; set; } = false;
+        public bool partyOnly { get; set; } = false;
 
         public float BubbleSize { get; set; } = 1f;
         public bool UseFormattedTextColors { get; set; } = true;
