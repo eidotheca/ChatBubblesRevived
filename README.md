@@ -85,6 +85,12 @@ the plugin can only display bubbles for characters currently loaded by the game 
 
 <br>
 
+**are my chat logs uploaded or shared anywhere?**
+
+no, all chat logs are stored locally on your computer.
+
+<br>
+
 if you have any issues, enable debug logging under Extras or contact me on Discord @eidotheca. 
 
 this plugin is not officially supported by Square Enix. 
