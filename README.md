@@ -2,7 +2,7 @@
 
 after nearly 1.5 years, i finally have the guts to publish this. a revival of the old [ChatBubbles](https://github.com/Haplo064/ChatBubbles) for FFXIV made by Haplo064 and Khayle. this plugin is pretty much the same thing except now I'll be the one maintaining it. a customizable native chat bubble plugin for FFXIV that has channel colors, scaling, and 4 message modes.
 
-**Version:** 2.2.0.2 (Updated for FFXIV Patch 7.58 and Dalamud API 15)
+**Version:** 2.2.0.4 (Updated for FFXIV Patch 7.58 and Dalamud API 15)
 
 [Latest release](https://github.com/eidotheca/ChatBubblesRevived/releases/latest)
 
