@@ -17,6 +17,7 @@ some are still buggy but they work for now.
 - four message modes: Queue, Stack, Replace, Sensible
 - optional formatted text colors for auto-translate and item links
 - chaos mode and butt bubbles
+- chat logging with customizable channel selection and local file saving
 
 ya girl loves organization so settings are now split into General, Channels and Extras. 
 under Appearance, you can toggle "Use formatted text colors" and "Show emotes" on or off.
@@ -27,6 +28,10 @@ remember to disable the official FFXIV in-game chat bubbles.
 `/bub` - open/close settings window
 
 `/bub toggle` - turn chat bubbles on/off
+
+`/bub log` — Toggle chat logging.
+
+`/bub logs` — Open the chat logs folder.
 
 ## Known limitations
 
