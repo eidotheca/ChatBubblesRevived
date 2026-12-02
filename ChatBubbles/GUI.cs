@@ -274,6 +274,11 @@ namespace ChatBubbles
                             }
                             ImGui.EndDisabled();
                             ImGui.TextWrapped("Attach new bubbles to the rear. Disable the active mode to select the other.");
+                            ImGui.EndTabItem();
+                        }
+                        if (ImGui.BeginTabItem("Logs"))
+                        {
+                            DrawChatLogging();
                             ImGui.Separator();
                             if (ImGui.Checkbox("Debug Logging", ref _debug)) SaveConfig();
                             ImGui.TextWrapped("Writes diagnostic status to the Dalamud log while enabled.");

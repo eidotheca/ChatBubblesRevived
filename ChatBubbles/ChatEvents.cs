@@ -69,6 +69,7 @@ namespace ChatBubbles
                         payloads.AddRange(source.Payloads);
                         source = new SeString(payloads);
                     }
+                    RecordChat(message, kind, true);
                     QueueNativeChat(actor.EntityId, actor.Name.TextValue, text, kind, CaptureLinkMarkerColors(source, text), source.Encode());
                     _speakerResult = $"{(isSelf ? "Self" : "Other player")} matched | {(payload != null ? "player payload" : "plain name")} | {(string.IsNullOrWhiteSpace(text) ? "empty text" : "passed to native queue")}";
                 }
@@ -81,6 +82,7 @@ namespace ChatBubbles
             var kind = (XivChatType)message.LogKind;
             lock (_chatLock)
             {
+                RecordChat(message, kind, false);
                 ProcessSpeaker(message, kind);
                 if (_debug)
                 {

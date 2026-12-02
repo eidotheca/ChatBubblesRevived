@@ -138,9 +138,28 @@ namespace ChatBubbles
             int removed = key.Length - targetKey.Length;
             int consumed = 0, cursor = 0, foreground = 0, glow = 0;
             bool italic = false;
+            bool itemColorScope = false;
             var result = new List<Payload>();
             foreach (var payload in source.Payloads)
             {
+                // The native item link can have an outer UI color/glow pair
+                // that is not explicitly closed by UI reset payloads at its end.
+                if (payload is ItemPayload)
+                    itemColorScope = foreground == 1 && glow == 1;
+                if (itemColorScope && payload is RawPayload &&
+                    payload.Encode().AsSpan().SequenceEqual(new byte[] { 0x02, 0x27, 0x07, 0xCF, 0x01, 0x01, 0x01, 0xFF, 0x01, 0x03 }))
+                {
+                    // Close only the captured outer pair, not other formatting.
+                    if (foreground == 1 && glow == 1)
+                    {
+                        result.Add(UIGlowPayload.UIGlowOff);
+                        result.Add(UIForegroundPayload.UIForegroundOff);
+                        glow--;
+                        foreground--;
+                    }
+                    itemColorScope = false;
+                    continue;
+                }
                 // Never copy chat link actions, commands or unrecognized macros into UI nodes.
                 if (payload is UIForegroundPayload fg)
                 {

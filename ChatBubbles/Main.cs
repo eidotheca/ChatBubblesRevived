@@ -204,7 +204,7 @@ namespace ChatBubbles
             });
             Services.CommandManager.AddHandler("/bub", new CommandInfo(Command)
             {
-                HelpMessage = "Open Chat Bubbles Revived settings.\n/bub toggle → Enable or disable bubbles."
+                HelpMessage = "Open Chat Bubbles Revived settings.\n/bub toggle → Enable or disable bubbles.\n/bub log → Toggle chat logging.\n/bub logs → Open logs folder."
             });
             Services.PluginLog.Information("Chat Bubbles Revived loaded.");
         }
@@ -323,6 +323,16 @@ namespace ChatBubbles
         // What to do when command is called
         private void Command(string command, string arguments)
         {
+            if (string.Equals(arguments.Trim(), "log", StringComparison.OrdinalIgnoreCase))
+            {
+                lock (_chatLock) SetChatLogging(!_configuration.LogChat);
+                return;
+            }
+            if (string.Equals(arguments.Trim(), "logs", StringComparison.OrdinalIgnoreCase))
+            {
+                lock (_chatLock) OpenChatLogs();
+                return;
+            }
             if (string.Equals(arguments.Trim(), "toggle", StringComparison.OrdinalIgnoreCase))
             {
                 _switch = !_switch;
@@ -345,6 +355,14 @@ namespace ChatBubbles
     public class Config : IPluginConfiguration
     {
         public int Version { get; set; } = 1;
+        public bool LogChat { get; set; }
+        public int LogScope { get; set; }
+        public int LogFormat { get; set; }
+        public int LogSplit { get; set; }
+        public bool LogTimestamps { get; set; } = true;
+        public bool LogChannelNames { get; set; } = true;
+        public string LogDirectory { get; set; } = string.Empty;
+        public List<XivChatType> LogChannels { get; set; } = new() { XivChatType.Say, XivChatType.Party, XivChatType.CrossParty, XivChatType.TellIncoming, XivChatType.TellOutgoing, XivChatType.StandardEmote, XivChatType.CustomEmote };
         public bool DebugLogging { get; set; } = false;
         public List<XivChatType> Channels { get; set; } = new() { XivChatType.Say };
         public int Timer { get; set; } = 7;

@@ -5,7 +5,7 @@
 		<LangVersion>latest</LangVersion>
 		<Nullable>enable</Nullable>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-		<Version>2.2.0.3</Version>
+		<Version>2.2.0.4</Version>
 		<Configurations>Release;Debug</Configurations>
 		<Platforms>x64</Platforms>
 		<ProduceReferenceAssembly>false</ProduceReferenceAssembly>
@@ -26,7 +26,7 @@
 	</ItemGroup>
 
 	<PropertyGroup>
-		<DalamudLibPath Condition="'$(DalamudLibPath)' == ''">$(APPDATA)\XIVLauncher\addon\Hooks\15.0.4.1\</DalamudLibPath>
+		<DalamudLibPath Condition="'$(DalamudLibPath)' == ''">$(APPDATA)\XIVLauncher\addon\Hooks\15.0.4.2\</DalamudLibPath>
 		<OutputType>Library</OutputType>
         <AssemblyName>ChatBubblesRevived</AssemblyName>
 	</PropertyGroup>
